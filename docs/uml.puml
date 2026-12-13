@@ -1,0 +1,367 @@
+' Bousla Summit - Campus Event Management (CSE336s Scenario B)
+' Paste into https://www.plantuml.com/plantuml or the NetBeans/VS Code PlantUML plugin.
+' This file holds 7 diagrams: the full class diagram, then one small diagram per pattern.
+
+' =====================================================================
+' 1) FULL CLASS DIAGRAM (MVC boundaries + all six patterns)
+' =====================================================================
+@startuml full_class_diagram
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+skinparam packageStyle rectangle
+hide empty members
+
+package "VIEW (MVC)" #EEF5FF {
+  class ConsoleView <<MVC View>> {
+    + showEvents(events: List<Event>)
+    + showEventDetails(e: Event)
+    + showSuccess(text: String)
+    + showError(text: String)
+    + showAuditLog(lines: List<String>)
+    + showMenu(role: String)
+  }
+}
+
+package "CONTROLLER (MVC)" #FFF5E6 {
+  class EventController <<MVC Controller>> {
+    - service: EventService
+    - session: AccessControlProxy
+    - view: ConsoleView
+    + login(role: String)
+    + register(participantId, eventId)
+    + cancel(participantId, eventId)
+    + checkIn(participantId, eventId)
+    + closeRegistration(eventId)
+    + openRegistration(eventId)
+    + changePolicy(eventId, policy: RegistrationPolicy)
+    + showEvents()
+    + showAuditLog()
+    + runMenu(in: Scanner)
+  }
+}
+
+package "MODEL (MVC)" #EFFFF0 {
+
+  interface EventService <<Proxy: Subject>> {
+    + addParticipant(p: Participant)
+    + register(participantId, eventId)
+    + cancel(participantId, eventId)
+    + checkIn(participantId, eventId)
+    + addEvent(e: Event)
+    + closeRegistration(eventId)
+    + openRegistration(eventId)
+    + changePolicy(eventId, policy)
+    + getEvents(): List<Event>
+    + getEvent(eventId): Event
+    + getAuditLog(): List<String>
+  }
+
+  class AccessControlProxy <<Proxy: Proxy>> {
+    - realService: EventService
+    - currentRole: String
+    + setCurrentRole(role: String)
+    - requireAdmin(action: String)
+    - requireStaff(action: String)
+  }
+
+  class TicketingFacade <<Facade / Proxy: RealSubject>> {
+    - events: Map<String, Event>
+    - participants: Map<String, Participant>
+    - emailNotifier: EmailNotifier
+    - auditLog: AuditLog
+    - capacityMonitor: CapacityMonitor
+    - findEvent(id): Event
+    - findParticipant(id): Participant
+  }
+
+  class Participant {
+    - id: String
+    - name: String
+    - type: String
+    - grade: int
+  }
+
+  class Event <<State: Context / Strategy: Context / Observer: ConcreteSubject>> {
+    - id: String
+    - title: String
+    - date: String
+    - capacity: int
+    - waitingListAllowed: boolean
+    - attendees: List<Participant>
+    - waitingList: List<Participant>
+    - checkedIn: List<Participant>
+    - state: EventState
+    - policy: RegistrationPolicy
+    - observers: List<EventObserver>
+    + register(p: Participant)
+    + cancel(p: Participant)
+    + checkIn(p: Participant)
+    + closeRegistration()
+    + openRegistration()
+    + setPolicy(policy: RegistrationPolicy)
+    + setState(s: EventState)
+    + promoteFromWaitingList()
+    + publish(action: String, p: Participant)
+    + getAvailableSeats(): int
+    + getStatus(): String
+  }
+
+  interface EventState <<State: State>> {
+    + register(e: Event, p: Participant)
+    + cancel(e: Event, p: Participant)
+    + close(e: Event)
+    + open(e: Event)
+    + getName(): String
+  }
+  class OpenState <<ConcreteState>>
+  class FullState <<ConcreteState>>
+  class ClosedState <<ConcreteState>>
+
+  interface RegistrationPolicy <<Strategy: Strategy>> {
+    + checkEligibility(p: Participant): String
+    + getName(): String
+  }
+  class HighSchoolOnlyPolicy <<ConcreteStrategy>>
+  class OpenToAllPolicy <<ConcreteStrategy>>
+
+  interface EventSubject <<Observer: Subject>> {
+    + registerObserver(o: EventObserver)
+    + removeObserver(o: EventObserver)
+    + notifyObservers()
+  }
+  interface EventObserver <<Observer: Observer>> {
+    + update(e: Event, action: String, p: Participant)
+  }
+  class EmailNotifier <<ConcreteObserver>>
+  class AuditLog <<ConcreteObserver>> {
+    - entries: List<String>
+    + getEntries(): List<String>
+  }
+  class CapacityMonitor <<ConcreteObserver>>
+}
+
+class Main {
+  + main(args: String[])
+}
+
+' ---- MVC ----
+Main ..> EventController : creates
+Main ..> TicketingFacade : creates + loads sample data
+EventController --> EventService : uses (model)
+EventController --> ConsoleView : updates
+
+' ---- Proxy ----
+EventService <|.. AccessControlProxy
+EventService <|.. TicketingFacade
+AccessControlProxy --> "1" EventService : realService
+
+' ---- Facade ----
+TicketingFacade o--> "0..*" Event
+TicketingFacade o--> "0..*" Participant
+TicketingFacade --> EmailNotifier
+TicketingFacade --> AuditLog
+TicketingFacade --> CapacityMonitor
+
+' ---- State ----
+Event --> "1" EventState : state
+EventState <|.. OpenState
+EventState <|.. FullState
+EventState <|.. ClosedState
+
+' ---- Strategy ----
+Event --> "1" RegistrationPolicy : policy
+RegistrationPolicy <|.. HighSchoolOnlyPolicy
+RegistrationPolicy <|.. OpenToAllPolicy
+
+' ---- Observer ----
+EventSubject <|.. Event
+Event --> "0..*" EventObserver : observers
+EventObserver <|.. EmailNotifier
+EventObserver <|.. AuditLog
+EventObserver <|.. CapacityMonitor
+
+Event o--> "0..*" Participant : attendees / waitingList
+@enduml
+
+' =====================================================================
+' 2) MVC
+' =====================================================================
+@startuml mvc
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+class Main
+class EventController <<Controller>>
+class ConsoleView <<View>>
+interface EventService <<Model API>>
+class TicketingFacade <<Model>>
+class Event <<Model>>
+Main ..> EventController
+EventController --> EventService : calls
+EventController --> ConsoleView : tells what to show
+EventService <|.. TicketingFacade
+TicketingFacade o--> Event
+note bottom of ConsoleView : Only prints.\nNo business rules.
+note bottom of Event : Business rules live here\n(seats, waiting list, eligibility).
+@enduml
+
+' =====================================================================
+' 3) STRATEGY
+' =====================================================================
+@startuml strategy
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+class Event <<Context>> {
+  - policy: RegistrationPolicy
+  + register(p: Participant)
+  + setPolicy(policy: RegistrationPolicy)
+}
+interface RegistrationPolicy <<Strategy>> {
+  + checkEligibility(p: Participant): String
+  + getName(): String
+}
+class HighSchoolOnlyPolicy <<ConcreteStrategy>> {
+  + checkEligibility(p): String
+}
+class OpenToAllPolicy <<ConcreteStrategy>> {
+  + checkEligibility(p): String
+}
+Event --> RegistrationPolicy : policy
+RegistrationPolicy <|.. HighSchoolOnlyPolicy
+RegistrationPolicy <|.. OpenToAllPolicy
+@enduml
+
+' =====================================================================
+' 4) OBSERVER
+' =====================================================================
+@startuml observer
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+interface EventSubject <<Subject>> {
+  + registerObserver(o: EventObserver)
+  + removeObserver(o: EventObserver)
+  + notifyObservers()
+}
+interface EventObserver <<Observer>> {
+  + update(e: Event, action: String, p: Participant)
+}
+class Event <<ConcreteSubject>> {
+  - observers: List<EventObserver>
+  - lastAction: String
+  - lastParticipant: Participant
+  + publish(action, p)
+}
+class EmailNotifier <<ConcreteObserver>>
+class AuditLog <<ConcreteObserver>>
+class CapacityMonitor <<ConcreteObserver>>
+EventSubject <|.. Event
+Event --> "0..*" EventObserver : observers
+EventObserver <|.. EmailNotifier
+EventObserver <|.. AuditLog
+EventObserver <|.. CapacityMonitor
+@enduml
+
+' =====================================================================
+' 5) STATE  (class view + state machine)
+' =====================================================================
+@startuml state_classes
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+class Event <<Context>> {
+  - state: EventState
+  + register(p)
+  + cancel(p)
+  + closeRegistration()
+  + openRegistration()
+  + setState(s: EventState)
+}
+interface EventState <<State>> {
+  + register(e, p)
+  + cancel(e, p)
+  + close(e)
+  + open(e)
+  + getName(): String
+}
+class OpenState <<ConcreteState>>
+class FullState <<ConcreteState>>
+class ClosedState <<ConcreteState>>
+Event --> EventState : state
+EventState <|.. OpenState
+EventState <|.. FullState
+EventState <|.. ClosedState
+@enduml
+
+@startuml state_machine
+[*] --> OPEN
+OPEN --> FULL : register() takes last seat
+FULL --> OPEN : cancel() and waiting list empty
+FULL --> FULL : register() -> waiting list\ncancel() -> promote first waiting
+OPEN --> CLOSED : close()  [admin]
+FULL --> CLOSED : close()  [admin]
+CLOSED --> OPEN : open() and seats free
+CLOSED --> FULL : open() and no seats free
+CLOSED --> CLOSED : register() rejected
+@enduml
+
+' =====================================================================
+' 6) PROXY
+' =====================================================================
+@startuml proxy
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+class EventController <<Client>>
+interface EventService <<Subject>> {
+  + register(...)
+  + checkIn(...)
+  + closeRegistration(...)
+  + changePolicy(...)
+}
+class AccessControlProxy <<Proxy>> {
+  - realService: EventService
+  - currentRole: String
+  - requireAdmin(action)
+  - requireStaff(action)
+}
+class TicketingFacade <<RealSubject>>
+EventController --> EventService
+EventService <|.. AccessControlProxy
+EventService <|.. TicketingFacade
+AccessControlProxy --> TicketingFacade : realService
+@enduml
+
+' =====================================================================
+' 7) FACADE
+' =====================================================================
+@startuml facade
+skinparam classAttributeIconSize 0
+skinparam dpi 130
+hide empty members
+class EventController <<Client>>
+class TicketingFacade <<Facade>> {
+  + register(participantId, eventId)
+  + cancel(participantId, eventId)
+  + checkIn(participantId, eventId)
+  + addEvent(e: Event)
+}
+package "Ticketing subsystem" {
+  class Event
+  class Participant
+  interface EventState
+  interface RegistrationPolicy
+  class EmailNotifier
+  class AuditLog
+  class CapacityMonitor
+}
+EventController ..> TicketingFacade : (through the proxy)
+TicketingFacade --> Event
+TicketingFacade --> Participant
+TicketingFacade --> EmailNotifier
+TicketingFacade --> AuditLog
+TicketingFacade --> CapacityMonitor
+Event --> EventState
+Event --> RegistrationPolicy
+@enduml
